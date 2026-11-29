@@ -151,6 +151,41 @@ test('圆环布局的每个色块都不跨左右中线，两边都可选', () =>
     assert.equal(ok, true);
 });
 
+test('SS6 全部 20 个最均匀布局可抽取，左右镜像成对存在', () => {
+    const { evaluate } = browser();
+    const layouts = JSON.parse(evaluate(`JSON.stringify((() => {
+        canvas.width = 1280;
+        canvas.height = 768;
+        const cx = canvas.width / 2;
+        const cy = canvas.height / 2;
+        const savedRandom = random;
+        const results = [];
+        try {
+            for (let n = 0; n < 20; n++) {
+                lastRingSignature = null;
+                let draw = 0;
+                // 首次抽选布局，后续固定为 0.5，使圆环旋转为零。
+                random = () => draw++ === 0 ? (n + 0.5) / 20 : 0.5;
+                const locs = getStimLocs(6, cx, cy);
+                results.push(locs.map(({ x, y }) =>
+                    (Math.round((Math.atan2(y-cy, x-cx) * 180 / Math.PI - 22.5) / 45) + 8) % 8
+                ).sort((a,b) => a-b));
+            }
+        } finally { random = savedRandom; }
+        return results;
+    })())`));
+    const signatures = new Set(layouts.map(xs => xs.join(',')));
+    assert.equal(signatures.size, 20);
+    const counts = [0, 0, 0];
+    for (const xs of layouts) {
+        const mirror = xs.map(x => (3 - x + 8) % 8).sort((a,b) => a-b).join(',');
+        assert.ok(signatures.has(mirror), '缺失镜像布局：' + mirror);
+        const nLeft = xs.filter(x => x >= 2 && x <= 5).length;
+        counts[nLeft - 2]++;
+    }
+    assert.deepEqual(counts, [3,14,3]);
+});
+
 for (const entry of entries) {
     test(entry + '：调试组从开始到本地导出，不调用任何远端方法', async () => {
         const b = browser(entry);

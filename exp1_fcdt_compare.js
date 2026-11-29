@@ -1950,8 +1950,9 @@ function getStimLocs(nItems, cx, cy) {
                 const b = k + 1 < nItems ? picked[k + 1] : picked[0] + RING_SLOTS;
                 gaps.push(b - a);
             }
-            const mean = RING_SLOTS / nItems;
-            const uneven = gaps.reduce((s, g) => s + (g - mean) ** 2, 0);
+            // 同一 set size 中间隔数和间隔总和固定；比较间隔平方和
+            // 等价于比较到均值的平方离差，但整数评分不会拆散镜像并列项。
+            const uneven = gaps.reduce((s, g) => s + g * g, 0);
             combos.push({ indices: picked.slice(), uneven, sig: picked.join(',') });
             return;
         }
