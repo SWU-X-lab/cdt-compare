@@ -24,13 +24,21 @@
     <div id="setup-phase" class="screen">
         <div class="card">
             <h1>全探测变化觉察任务</h1>
-            <p class="subtitle">请输入组别；如主试发放了研究编号，请在下方填写</p>
+            <p class="subtitle">请按主试分配填写组别及反应映射；研究编号选填</p>
 
             <form id="setup-form">
                 <div class="form-group">
                     <label for="subGroup">组别 (Group)</label>
                     <input type="text" id="subGroup" inputmode="numeric" maxlength="1"
                            pattern="[012]" placeholder="1=先做FCDT后CLT；2=先做CLT后FCDT" required>
+                </div>
+                <div class="form-group">
+                    <label for="responseMapping">反应映射（主试指定）</label>
+                    <select id="responseMapping">
+                        <option value="">请选择</option>
+                        <option value="change-left">有变化点左，无变化点右</option>
+                        <option value="change-right">有变化点右，无变化点左</option>
+                    </select>
                 </div>
                 <div class="form-group">
                     <label for="participantCode">研究编号（选填）</label>
@@ -108,13 +116,13 @@
                 <div class="instruct-body">
                     <p>记忆阶段您将会看到【4/6个色块】出现在随机位置</p>
                     <p>请集中注意力记住所有色块的颜色和位置</p>
-                    <p>记忆阵列的呈现时间很短，并且会在不同试次间变化</p>
+                    <p>记忆阵列的呈现时间很短</p>
                     <div class="blank-line"></div>
                     <p>请在探测阶段判断所有色块的【颜色】和【位置】是否与记忆阶段完全一致</p>
                     <p>探测画面出现时，屏幕<strong>中央注视点</strong>处会出现一个小光标，请<strong>移动鼠标</strong>带动它</p>
-                    <p>如果您认为<strong>发生变化</strong>，请用鼠标左键点击<strong>画布左半边</strong>的任意一个色块</p>
-                    <p>如果您认为<strong>完全一致</strong>，请用鼠标左键点击<strong>画布右半边</strong>的任意一个色块</p>
-                    <p>请点在色块上；点在空白处不会被记为反应</p>
+                    <p>如果您认为<strong>发生变化</strong>，请用鼠标左键点击<strong id="change-response-side"></strong>的任意一个色块</p>
+                    <p>如果您认为<strong>完全一致</strong>，请用鼠标左键点击<strong id="no-change-response-side"></strong>的任意一个色块</p>
+                    <p>请点击指定半边的任意色块，不必点击发生变化的色块；点空白不计作反应</p>
                     <p>请在保证准确的情况下尽快做出反应</p>
                     <p>请在<b>4 秒内</b>做出反应，超时将视为未作答</p>
                     <p style="font-weight:bold;">请仔细阅读指导语，理解后按【SPACE】键【开始练习】</p>
@@ -179,7 +187,7 @@
     </div>
 
     <!-- 版本号用于强制刷新浏览器缓存，每次修改 compare 脚本后请同步递增 -->
-    <script src="exp1_fcdt_compare.js?v=20261128-local-first1"></script>
+    <script src="exp1_fcdt_compare.js?v=20261129-spatial-v2"></script>
 </body>
 
 </html>

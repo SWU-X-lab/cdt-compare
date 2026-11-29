@@ -10,12 +10,17 @@ const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'exp1_fcdt_compare.js'), 'utf8');
 const adapterSource = fs.readFileSync(path.join(root, 'src/storage/supabase-storage.js'), 'utf8');
 const entries = ['index.html', 'exp1_fcdt_compare.html'];
+const version = 'cdt_compare_spatial_v2';
+function savedProgress(completedBlocks, responseMapping = 'change-left') {
+    return { completedBlocks, responseMapping, experimentVersion: version };
+}
 
 function browser(entry = entries[0], group = '0', code = '', resume = null, options = {}) {
     const html = fs.readFileSync(path.join(root, entry), 'utf8');
     const ids = new Map();
     const calls = [];
     const downloads = [];
+    const workbooks = [];
     const timers = new Map();
     let timerId = 0;
     let time = 0;
@@ -88,10 +93,14 @@ function browser(entry = entries[0], group = '0', code = '', resume = null, opti
             utils: {
                 json_to_sheet: rows => rows,
                 book_new: () => ({SheetNames: []}),
-                book_append_sheet: (book, _sheet, name) => book.SheetNames.push(name)
+                book_append_sheet: (book, sheet, name) => {
+                    book.SheetNames.push(name);
+                    book[name] = sheet;
+                }
             },
-            write: () => {
+            write: (book) => {
                 if (options.localFails) throw new Error('模拟 Excel 失败');
+                workbooks.push(book);
                 return Uint8Array.of(0x50, 0x4B);
             }
         },
@@ -102,6 +111,7 @@ function browser(entry = entries[0], group = '0', code = '', resume = null, opti
     if (!options.realExport) evaluate('downloadXLSX = () => exportsForTest.push(JSON.parse(JSON.stringify(stimData)))');
     ids.get('subGroup').value = group;
     ids.get('participantCode').value = code;
+    ids.get('responseMapping').value = options.mapping ?? (group === '0' ? '' : 'change-left');
     async function until(expression) {
         for (let i = 0; i < 5000; i++) {
             for (let j = 0; j < 8; j++) await Promise.resolve();
@@ -118,7 +128,7 @@ function browser(entry = entries[0], group = '0', code = '', resume = null, opti
         assert.fail('未达到预期流程状态：' + expression + '，当前：' + evaluate('experimentPhase'));
     }
     const space = () => window.emit('keydown', { code: 'Space', key: ' ' });
-    return { evaluate, until, space, calls, downloads, exportsForTest: scope.exportsForTest,
+    return { evaluate, until, space, calls, downloads, workbooks, exportsForTest: scope.exportsForTest,
         start: () => ids.get('start-btn').emit('click'), canvas, document, window };
 }
 
@@ -159,7 +169,7 @@ for (const entry of entries) {
 }
 
 test('正式组中断：保留一条中断记录，取消超时、不上传，并且不从头编号', async () => {
-    const b = browser(entries[0], '1', 'Test_A17', { completedBlocks: 1 });
+    const b = browser(entries[0], '1', 'Test_A17', savedProgress(1));
     await b.start();
     assert.equal(b.evaluate('p.subjectID'), 'Test_A17');
     assert.equal(b.evaluate('p.rndSeed'), b.evaluate("seedFromSubjectID('Test_A17')"));
@@ -180,7 +190,7 @@ test('正式组中断：保留一条中断记录，取消超时、不上传，�
 });
 
 test('独立窗口失焦：标签页仍可见、鼠标仍锁定时记为中断而非超时', async () => {
-    const b = browser(entries[0], '1', 'Test_A17', { completedBlocks: 1 });
+    const b = browser(entries[0], '1', 'Test_A17', savedProgress(1));
     await b.start();
     await b.space();
     await b.until("experimentPhase === 'trial_response'");
@@ -200,7 +210,7 @@ test('独立窗口失焦：标签页仍可见、鼠标仍锁定时记为中断�
 });
 
 test('正式组完成第四组可确认本会话数据上传，鼠标落点字段保留', async () => {
-    const b = browser(entries[0], '1', 'Test_A17', { completedBlocks: 3 });
+    const b = browser(entries[0], '1', 'Test_A17', savedProgress(3));
     await b.start();
     await b.space();
     await b.until("experimentPhase === 'trial_response'");
@@ -235,7 +245,7 @@ for (const entry of entries) {
     test(entry + '：正式写入尚未返回时，Excel 已自动触发且手动链接可用', async () => {
         let rejectCloud;
         const cloud = new Promise((_resolve, reject) => { rejectCloud = reject; });
-        const b = browser(entry, '1', 'Test_A17', { completedBlocks: 3 },
+        const b = browser(entry, '1', 'Test_A17', savedProgress(3),
             { realExport: true, cloudSave: () => cloud });
         await b.start();
         await b.space();
@@ -264,7 +274,7 @@ for (const entry of entries) {
 }
 
 test('本地 Excel 导出失败仍独立尝试服务器，只有云端显示已保存', async () => {
-    const b = browser(entries[0], '2', 'Test_A17', { completedBlocks: 3 },
+    const b = browser(entries[0], '2', 'Test_A17', savedProgress(3),
         { realExport: true, localFails: true });
     await b.start();
     await b.space();
@@ -275,3 +285,158 @@ test('本地 Excel 导出失败仍独立尝试服务器，只有云端显示已�
     assert.match(b.document.getElementById('finished-text').innerText, /本地 Excel：导出失败.*\n服务器：已保存/);
     assert.equal(b.calls.filter(([name]) => name === 'saveFinalResult').length, 1);
 });
+
+
+test('正式模式必须由主试显式选择映射，不能自动分组', async () => {
+    const b = browser(entries[0], '1', 'Test_SpatialA', null, { mapping: '' });
+    await b.start();
+    assert.equal(b.evaluate('experimentPhase'), 'setup');
+    assert.deepEqual(b.calls.map(([name]) => name), ['alert']);
+    assert.equal(b.document.pointerLockElement, null);
+    b.document.getElementById('responseMapping').value = 'change-right';
+    await b.start();
+    assert.equal(b.evaluate('experimentPhase'), 'instructions');
+});
+
+test('映射或版本不一致的历史进度不被接续', async () => {
+    for (const old of [savedProgress(1, 'change-left'), { completedBlocks: 1 }]) {
+        const b = browser(entries[0], '2', 'Test_SpatialA', old, { mapping: 'change-right' });
+        await b.start();
+        assert.equal(b.evaluate('resumeStartBlock'), 1);
+        assert.match(b.calls.find(([name]) => name === 'alert')[1], /不能接续/);
+        await b.space();
+        assert.notEqual(b.evaluate('experimentPhase'), 'trial_response');
+    }
+});
+
+test('独立的变化侧洗牌不消耗共享随机流；自检拒绝破坏平衡的计划', () => {
+    const { evaluate } = browser();
+    assert.equal(evaluate(`(() => {
+        for (let i = 1; i <= 128; i++) {
+            p.rndSeed = seedFromSubjectID('trial_' + i);
+            formalPrngBaseSeed = p.rndSeed + 7919;
+            const list = buildFormalTrials();
+            if (!verifyFormalTrials(list)) return false;
+            const baseShape = [];
+            seedRandom(formalPrngBaseSeed);
+            for (const ss of prefs.setSizes) {
+                for (const ch of prefs.change) {
+                    for (let j=0; j<20; j++) baseShape.push([ss,ch]);
+                }
+            }
+            shuffleArray(baseShape);
+            if (JSON.stringify(list.map(t=>[t.setSize,t.change])) !== JSON.stringify(baseShape)) return false;
+            const next = random();
+            buildFormalTrials();
+            if (random() !== next) return false;
+            const left = list.find(row => row.plannedChangeSide === 'left');
+            left.plannedChangeSide = 'right';
+            if (verifyFormalTrials(list)) return false;
+        }
+        return true;
+    })()`), true);
+});
+
+for (const [i, mapping] of ['change-left', 'change-right'].entries()) {
+    test(mapping + '：练习和 80 个正式试次使用固定映射，服务器与 Excel 标记一致', async () => {
+        const b = browser(entries[i], '2', 'Test_SpatialA', null, { mapping, realExport: true });
+        const changeClick = i === 0 ? 'left' : 'right';
+        const opposite = i === 0 ? 'right' : 'left';
+        const label = side => side === 'left' ? '画布左半边' : '画布右半边';
+        const read = exp => JSON.parse(b.evaluate('JSON.stringify(' + exp + ')'));
+        const click = async (side, button = 0) => {
+            b.evaluate(`Object.assign(virtualCursor, probeSnapshot.locs.find(loc => locationSide(loc.x) === '${side}'))`);
+            await b.canvas.emit('mousedown', { button });
+        };
+        await b.start();
+        assert.equal(b.document.getElementById('change-response-side').textContent, label(changeClick));
+        assert.equal(b.document.getElementById('no-change-response-side').textContent, label(opposite));
+        await b.space();
+        for (let n=0;n<8;n++) {
+            await b.until("experimentPhase === 'practice_response' && practiceTrialIdx === " + n);
+            await click(b.evaluate('practiceTrialData.correctClickSide'));
+        }
+        await b.until("experimentPhase === 'practice_end'");
+        const practice = read('practiceData');
+        assert.equal(practice.length, 8);
+        assert.ok(practice.every(row => row.accuracy === 1 && row.responseMapping === mapping));
+        for (const size of [4,6]) for (const side of ['left','right']) {
+            assert.equal(practice.filter(row => row.setSize === size && row.changeSide === side).length, 1);
+        }
+        // 已开始后，即使用户改变隐藏表单或再次触发开始，仍使用初选映射。
+        b.document.getElementById('responseMapping').value = 'change-' + opposite;
+        await b.start();
+        assert.equal(b.evaluate('p.responseMapping'), mapping);
+        await b.space();
+        let wrong, timed;
+        for (let n=1;n<=80;n++) {
+            if (n>1 && (n-1)%20===0) {
+                await b.until("experimentPhase === 'break_wait'");
+                await b.space();
+            }
+            await b.until("experimentPhase === 'trial_response' && trialData.TrialGlobal === " + n);
+            const row = read('trialData');
+            assert.equal(row.correctClickSide, row.isChange ? changeClick : opposite);
+            assert.equal(b.evaluate('cursorStartX === canvas.width / 2 && cursorStartY === canvas.height / 2'), true);
+            const diffs = read('probeSnapshot.colorIdx').map((c,j) => c !== JSON.parse(row.itemColors)[j]);
+            assert.equal(diffs.filter(Boolean).length, row.isChange);
+            if (row.isChange) {
+                assert.equal(diffs[row.changeItem], true);
+                const side = b.evaluate('locationSide(activeLocs[trialData.changeItem].x)');
+                assert.equal(row.changeSide, side);
+                assert.equal(row.plannedChangeSide, side);
+                assert.equal(row.congruency, side === changeClick ? 'congruent' : 'incongruent');
+            } else {
+                assert.equal(row.changeSide, null);
+                assert.equal(row.plannedChangeSide, null);
+                assert.equal(row.congruency, null);
+                assert.equal(row.changeItem, null);
+            }
+            if (!wrong && row.congruency === 'incongruent') {
+                wrong = n;
+                await click(opposite, 2);  // 物理右键不得记录
+                assert.equal(b.evaluate('experimentPhase'), 'trial_response');
+                await click(opposite);
+            } else if (!timed && row.congruency === 'congruent') {
+                timed = n; // 下一轮的等待驱动现有 4s 超时路径
+            } else {
+                await click(row.correctClickSide);
+            }
+        }
+        await b.until("experimentPhase === 'ending_wait'");
+        await b.space();
+        await b.until("experimentPhase === 'finished'");
+        const { trials } = b.calls.find(([name])=>name==='saveFinalResult')[1];
+        assert.equal(trials.length, 80);
+        assert.ok(trials.every((r,j)=>r.TrialGlobal===j+1 && r.responseMapping===mapping &&
+            r.experimentVersion===version && r.subGroup===2));
+        for (const size of [4,6]) {
+            for (const side of ['left','right']) {
+                assert.equal(trials.filter(r=>r.setSize===size && r.changeSide===side).length, 10);
+            }
+            assert.equal(trials.filter(r=>r.setSize===size && r.isChange===0).length, 20);
+        }
+        assert.equal(trials.filter(r=>r.correctClickSide==='left').length, 40);
+        assert.equal(trials.filter(r=>r.correctClickSide==='right').length, 40);
+        assert.equal(trials[wrong-1].accuracy, 0);
+        assert.equal(trials[wrong-1].clickSide, opposite);
+        assert.equal(trials[wrong-1].congruency, 'incongruent');
+        assert.equal(trials[timed-1].TrialStatus, 'timeout');
+        assert.equal(trials[timed-1].clickSide, '');
+        assert.equal(trials[timed-1].congruency, 'congruent');
+        assert.equal(trials.filter(r=>r.accuracy===1).length, 78);
+        assert.ok(b.calls.filter(([name])=>name==='saveProgress').every(([,r])=>
+            r.responseMapping===mapping && r.experimentVersion===version));
+        const book = b.workbooks[0];
+        const keys = ['ResponseMapping', 'PlannedChangeSide', 'ChangeSide', 'CorrectClickSide', 'ClickSide', 'Congruency'];
+        for (const sheet of ['Trial Data','Grouped Trials']) {
+            assert.equal(book[sheet].length,80);
+            for (const v of book[sheet]) {
+                const row = trials[v.TrialGlobal-1];
+                for (const k of keys) assert.equal(v[k], row[k[0].toLowerCase()+k.slice(1)] || undefined);
+            }
+        }
+        assert.equal(book['Trial Data'][timed-1].ClickSide, undefined);
+        assert.equal(book['K Values'][0].ExperimentVersion, version);
+    });
+}
