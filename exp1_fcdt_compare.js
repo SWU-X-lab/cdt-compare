@@ -1,34 +1,12 @@
 // ============================================================
 // exp1_fcdt_compare.js
 // 全探测变化觉察任务 — compare 条件 + circle 指导语与作答方式（2026-11-23）
-// 由 exp1_fcdt.js 派生；原版保持不变。三项差异：
-//   ① 色块中心落在「以画布短边为直径、注视点为圆心」的圆上，
-//      四象限均匀、避开象限坐标轴线；所有色块到注视点等距。
-//   ② 探测屏隐藏真实光标，自绘虚拟光标从注视点出发；
-//      点左半边任一色块 = 判定「发生变化」，点右半边 = 判定「完全一致」。
-//   ③ 指导语同步改为上述作答方式。
-// 范式名：exp1_fcdt_compare（与导出文件名 / ExperimentType 字段一致）
-// 基于 FullProbe.m (0630版) 实验规则（MATLAB 原脚本名仅作历史溯源保留）
-//
-// 实验设计（2026-10-09 对齐 exp1_clt 的改动）：
-//   3 set size (3,4,6) × 4 呈现时长 (50/200/500/1000 ms) = 12 种条件
-//   每种条件 30 trial（change / no-change 各 15），共 360 trial
-//   均分到 9 个 block（每 block 40 trial），block 间强制休息 15 秒
-//   练习 18 trial（3 set size × 2 change × 3，呈现时长逐试次随机）
-//
-// 试次结构：
-//   1. ITI              (500 ms)                   显示注视点
-//   2. 记忆阵列         (50/200/500/1000 ms，按条件变化)    显示注视点
-//   3. 保留间隔         (1000 ms，恒定)             显示注视点
-//      注意：本实验只操纵「记忆阵列呈现时长」，
-//            ITI 与保留间隔在所有试次上完全相同，不随条件变化。
-//            注视点从 ITI 起一直到测试阵列全程连续显示，任何时刻都不消失、不闪烁
-//            （与 exp1_clt 完全一致：每一帧重绘都先 drawBackground() 再 drawFixation()）。
-//   4. 测试阵列         (最多 4000 ms)               超时未反应记为 null
-//      自绘虚拟光标从注视点出发；鼠标左键点【左半边】任一色块 = 发生变化(change)
-//                                  鼠标左键点【右半边】任一色块 = 完全一致(no-change)
-//      （注意：与旧版「左键=no-change / 右键=change」的映射相反）
-//
+// 全探测：记忆阵列 250 ms，4/6 个色块，4 × 20 个正式试次，8 个练习试次。
+// 作答：同一个鼠标左键点指定半屏的任意色块，半屏到 change/no-change 的
+// 映射由主试按分配表选择，每名被试只用一种。虚拟光标从中央注视点出发。
+// 正式 change 试次在各 set size 内左变、右变各 10 次。
+// ============================================================
+
 // 超时试次的导出标记（2026-10-20）：
 //   4000 ms 内未反应的试次在 Trial Data 中写 TrialStatus = 'timeout'、CountedInK = 0，
 //   与正常反应的试次（'valid' / 1）明确区分；这类试次不纳入 K 值计算，
@@ -50,7 +28,7 @@ let experimentPhase = 'setup';
 
 // --- 断点续做：PRNG 基准与续做状态（2026-10-10）---
 // buildFormalTrials 每次都先把 PRNG 重置回正式试次基准起点，
-// 这样无论是否跳过练习，360 试次的顺序都完全一致。
+// 这样无论是否跳过练习，80 个正式试次的计划顺序都一致。
 // formalPrngBaseSeed：练习开始前记录的 seed 值（即"正式试次"应有的 PRNG 起点）。
 let formalPrngBaseSeed = 0;
 // 本次进入实验时是否从断点恢复；用于导出时给每行试次打续做标记（append-only 字段）
@@ -93,7 +71,7 @@ let runtimeBreakLength = prefs.breakLength;
 //   1) 导出文件名   exp1_fcdt_<SubjectID>.xlsx
 //   2) 数据中的 experimentType / ExperimentType 字段
 const EXPERIMENT_NAME = 'exp1_fcdt_compare';
-const EXPERIMENT_VERSION = 'cdt_compare';
+const EXPERIMENT_VERSION = 'cdt_compare_spatial_v2';
 const SESSION_ID = (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function')
     ? globalThis.crypto.randomUUID()
     : 'session-' + Date.now() + '-' + Math.random().toString(16).slice(2);
@@ -103,6 +81,23 @@ const SESSION_ID = (globalThis.crypto && typeof globalThis.crypto.randomUUID ===
 const RESP_NO_CHANGE = 0;
 const RESP_CHANGE = 1;
 const RESP_LABEL = { 0: 'no-change', 1: 'change' };
+const RESPONSE_MAPPINGS = Object.freeze({ 'change-left': 'left', 'change-right': 'right' });
+const SIDE_LABEL = { left: '左', right: '右' };
+
+function responseForClickSide(side) {
+    return side === RESPONSE_MAPPINGS[p.responseMapping] ? RESP_CHANGE : RESP_NO_CHANGE;
+}
+function correctClickSide(change) {
+    const changeSide = RESPONSE_MAPPINGS[p.responseMapping];
+    return change === 1 ? changeSide : (changeSide === 'left' ? 'right' : 'left');
+}
+function locationSide(x, centerX = canvas.width / 2) {
+    return x < centerX ? 'left' : x > centerX ? 'right' : null;
+}
+function showResponseMappingInstructions() {
+    document.getElementById('change-response-side').textContent = '画布' + SIDE_LABEL[correctClickSide(1)] + '半边';
+    document.getElementById('no-change-response-side').textContent = '画布' + SIDE_LABEL[correctClickSide(0)] + '半边';
+}
 
 const colors_9 = [
     [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0],
@@ -156,6 +151,7 @@ const ctx = canvas.getContext('2d', { alpha: false });
 const subjectIDInput = document.getElementById('subjectID');
 const subGroupInput = document.getElementById('subGroup');
 const participantCodeInput = document.getElementById('participantCode');
+const responseMappingInput = document.getElementById('responseMapping');
 const PARTICIPANT_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$/;
 
 function generateSubjectID(subGroupValue) {
@@ -222,7 +218,15 @@ function readSubGroup() {
 }
 
 // --- 设置表单 ---
-document.getElementById('start-btn').addEventListener('click', async () => {
+const startButton = document.getElementById('start-btn');
+startButton.addEventListener('click', async () => {
+    if (startButton.disabled || experimentPhase !== 'setup') return;
+    startButton.disabled = true;
+    try { await startExperiment(); }
+    finally { if (experimentPhase === 'setup') startButton.disabled = false; }
+});
+
+async function startExperiment() {
     const form = document.getElementById('setup-form');
     if (!form.reportValidity()) return;
 
@@ -246,6 +250,15 @@ document.getElementById('start-btn').addEventListener('click', async () => {
     // 留空仍生成匿名编号；需要跨任务配对时，使用主试发放的同一码。
     const code = participantCodeInput ? participantCodeInput.value : '';
     p.debugMode = subGroupValue === '0';
+    const selectedMapping = responseMappingInput.value;
+    if (!(p.debugMode && !selectedMapping) &&
+        !Object.hasOwn(RESPONSE_MAPPINGS, selectedMapping)) {
+        alert('请由主试按分配表为本被试选择反应映射。');
+        responseMappingInput.focus();
+        return;
+    }
+    p.responseMapping = selectedMapping || 'change-left'; // 仅调试组允许默认
+    showResponseMappingInstructions();
     if (!p.debugMode && code && !PARTICIPANT_CODE_PATTERN.test(code)) {
         alert('研究编号须为 6–64 位英文字母、数字、下划线或连字符，且以字母或数字开头；也可以留空。');
         participantCodeInput.focus();
@@ -269,7 +282,7 @@ document.getElementById('start-btn').addEventListener('click', async () => {
     seedRandom(p.rndSeed);
 
     // 正式试次序列使用专属 PRNG 种子，与练习阶段完全解耦：
-    //   练习消耗的随机数（shuffle / randInt）不进入正式序列，
+    //   练习消耗的随机数不进入正式试次序列，
     //   因此无论练习是否执行、是否跳过，buildFormalTrials 输出的 80 个正式试次顺序恒定。
     //   续做时跳过练习直接进入第 N block，重新生成的正式试次序列与首次完全一致，
     //   保证被试在不同时间点续做时看到的是同一条试次序列。
@@ -341,7 +354,10 @@ document.getElementById('start-btn').addEventListener('click', async () => {
     // 归属校验（这条进度是否属于当前被试）已在存储层完成：不属于、或无法校验时返回 null。
     try {
         const saved = storage ? await storage.loadProgress() : null;
-        if (saved && saved.completedBlocks > 0 && saved.completedBlocks < runtimeNumBlocks) {
+        if (saved && saved.completedBlocks > 0 && saved.completedBlocks < runtimeNumBlocks &&
+            (saved.experimentVersion !== EXPERIMENT_VERSION || saved.responseMapping !== p.responseMapping)) {
+            alert('发现不匹配的续做记录，不能接续旧版本或不同反应映射。请联系主试核对，当前将从头开始。');
+        } else if (saved && saved.completedBlocks > 0 && saved.completedBlocks < runtimeNumBlocks) {
             resumeStartBlock = saved.completedBlocks + 1;
             isResumedSession = true;
             resumedFromBlock = resumeStartBlock;
@@ -391,7 +407,7 @@ document.getElementById('start-btn').addEventListener('click', async () => {
             console.log('[' + EXPERIMENT_NAME + '] 被试选择从头重新开始，已清除线上进度。');
         });
     }
-});
+}
 
 function switchScreen(screenName) {
     for (let key in screens) screens[key].classList.add('hidden');
@@ -399,7 +415,7 @@ function switchScreen(screenName) {
 }
 
 // --- 全局键盘监听 ---
-// 作答已改为鼠标（左键=完全一致 / 右键=发生变化），键盘只负责流程推进：
+// 作答使用鼠标左键点色块，键盘只负责流程推进：
 //   指导语 → 练习：SPACE；练习结束 → 正式：SPACE；休息倒计时结束 → 下一组：SPACE
 window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
@@ -499,7 +515,7 @@ window.addEventListener('keydown', (e) => {
 }, true);                                                  // capture 阶段优先
 
 // (2) 屏蔽所有元素的右键菜单（不仅 canvas）
-//     实验阶段 canvas 上的右键是作答键（fcdt），必须屏蔽菜单遮挡刺激；
+//     实验阶段禁止右键菜单遮挡刺激，右键不作答；
 //     但 setup 阶段表单里的右键菜单保留（便于粘贴身份证号 / 手机号），
 //     文本输入框的右键菜单里没有任何导航项，不会导致实验中断。
 window.addEventListener('contextmenu', (e) => {
@@ -578,10 +594,7 @@ canvas.addEventListener('drag', (e) => e.preventDefault());
 
 // --- 鼠标作答（circle 版）---
 // 只用鼠标左键，且必须点在某个色块上；点空白处不记为反应（继续等待）。
-// 判定依据 = 被点中的色块落在画布左半边还是右半边：
-//   左半边 → 认为「发生变化」(RESP_CHANGE    = 1)
-//   右半边 → 认为「完全一致」(RESP_NO_CHANGE = 0)
-// 色块因避开象限坐标轴线而不会横跨中线，左右归属唯一。
+// 被点中的色块所在半屏按本被试的固定映射编码；两个半屏都使用物理左键。
 // 命中坐标来自自绘虚拟光标，不再读 e.clientX/clientY（真实光标已隐藏）。
 canvas.addEventListener('mousedown', (e) => {
     const phase = experimentPhase;
@@ -592,17 +605,18 @@ canvas.addEventListener('mousedown', (e) => {
     const itemIdx = hitTestSquare(virtualCursor.x, virtualCursor.y);
     if (itemIdx < 0) return;             // 没点在色块上：不记反应
 
+    const side = locationSide(probeSnapshot.locs[itemIdx].x);
+    if (side === null) return;
     clickedItemIndex = itemIdx;
-    const isLeft = probeSnapshot.locs[itemIdx].x < canvas.width / 2;
-    clickSide = isLeft ? 'left' : 'right';
-    const responseType = isLeft ? RESP_CHANGE : RESP_NO_CHANGE;
+    clickSide = side;
+    const responseType = responseForClickSide(clickSide);
 
     if (phase === 'practice_response') recordPracticeResponse(responseType);
     else recordResponse(responseType);
 });
 
 // ============================================================
-//  练习阶段（16 trial：SS4/SS6 × change/no-change，每种条件 4 次，呈现时长逐试次随机）
+// 练习阶段（8 trial：SS4/SS6 × change/no-change，每种条件 2 次）
 // ============================================================
 let practiceTrials = [];
 let practiceTrialIdx = 0;
@@ -620,14 +634,13 @@ function startPractice() {
                 practiceTrials.push({
                     setSize: ss,
                     change: ch,
-                    // 练习阶段不操纵呈现时长：从 5 个水平里随机取一个，
-                    // 让被试提前适应「有的试次一闪而过、有的试次停留较久」
                     studyDuration: prefs.studyDurations[randInt(0, prefs.studyDurations.length - 1)]
                 });
             }
         }
     }
     shuffleArray(practiceTrials);
+    assignBalancedChangeSides(practiceTrials, p.rndSeed ^ 0x4683B5AD);
     practiceTrialIdx = 0;
     practiceAcc = [];
     practiceData = [];
@@ -656,9 +669,41 @@ let responseStartTime = 0;
 let responseTimeoutTimer = null;
 let endingEarly = false;
 const RESPONSE_LIMIT_MS = 4000;
-// exp1_fcdt 专用：变化方块索引及新颜色
-let changeItemIdx = 0;
-let changeColorIdx = 0;
+function responseDesignFields(condition) {
+    return {
+        responseMapping: p.responseMapping,
+        plannedChangeSide: condition.plannedChangeSide,
+        changeSide: null,
+        correctClickSide: correctClickSide(condition.change),
+        congruency: null
+    };
+}
+
+// 使用实际绘制坐标选变化色块；no-change 不记录虚假的变化项目或方位。
+function prepareProbeChange(condition, row) {
+    // 两次抽样消耗与旧版一致，条件洗牌和公共刺激随机流互不干扰。
+    const itemDraw = random();
+    const colorDraw = random();
+    if (condition.change !== 1) {
+        row.changeItem = row.origColorIdx = row.probeColorIdx = null;
+        return true;
+    }
+    const candidates = activeLocs
+        .map((loc, i) => locationSide(loc.x) === condition.plannedChangeSide ? i : null)
+        .filter(i => i !== null);
+    if (candidates.length === 0) return false;
+    const item = candidates[Math.floor(itemDraw * candidates.length)];
+    const origColor = activeColors[item];
+    const palette = [0,1,2,3,4,5,6,7,8];
+    const unused = palette.filter(c => !activeColors.includes(c));
+    const newColorPool = unused.length ? unused : palette.filter(c => c !== origColor);
+    row.changeItem = item;
+    row.origColorIdx = origColor;
+    row.probeColorIdx = newColorPool[Math.floor(colorDraw * newColorPool.length)];
+    row.changeSide = locationSide(activeLocs[item].x);
+    row.congruency = row.changeSide === row.correctClickSide ? 'congruent' : 'incongruent';
+    return true;
+}
 
 async function runPracticeTrial() {
     if (endingEarly) return;
@@ -673,7 +718,8 @@ async function runPracticeTrial() {
         block: 0, trial: practiceTrialIdx + 1,
         setSize: condition.setSize,
         studyDuration: condition.studyDuration,
-        isChange: condition.change
+        isChange: condition.change,
+        ...responseDesignFields(condition)
     };
 
     // ITI
@@ -709,25 +755,18 @@ async function showMemoryArrayPractice(condition) {
     await wait(prefs.retentionInterval);
     if (endingEarly) return;
 
-    // 确定变化方块及新颜色
-    changeItemIdx = randInt(0, condition.setSize - 1);
-    let sColor = activeColors[changeItemIdx];
-    let usedColors = [...new Set(activeColors)];
-    let newColorPool = [0,1,2,3,4,5,6,7,8].filter(c => !usedColors.includes(c));
-    if (newColorPool.length === 0) {
-        newColorPool = [0,1,2,3,4,5,6,7,8].filter(c => c !== sColor);
+    if (!prepareProbeChange(condition, practiceTrialData)) {
+        endInterruptedSession('stimulus_side_unavailable');
+        return;
     }
-    changeColorIdx = newColorPool[randInt(0, newColorPool.length - 1)];
-
-    showProbePractice(condition);
+    showProbePractice();
 }
 
-function showProbePractice(condition) {
+function showProbePractice() {
     // 冻结本试次探测屏内容，供 mousemove 整屏重绘时复用
-    const colorIdx = [];
-    for (let i = 0; i < condition.setSize; i++) {
-        colorIdx.push((condition.change === 1 && i === changeItemIdx)
-            ? changeColorIdx : activeColors[i]);
+    const colorIdx = activeColors.slice();
+    if (practiceTrialData.changeItem !== null) {
+        colorIdx[practiceTrialData.changeItem] = practiceTrialData.probeColorIdx;
     }
     probeSnapshot = { locs: activeLocs, colorIdx: colorIdx };
     clickedItemIndex = -1; clickSide = '';
@@ -763,9 +802,6 @@ function recordPracticeResponse(responseType) {
     practiceTrialData.timeout = timedOut;
     practiceTrialData.correctResponse = correctResponse;
     practiceTrialData.correctResponseLabel = RESP_LABEL[correctResponse];
-    practiceTrialData.changeItem = changeItemIdx;
-    practiceTrialData.origColorIdx = activeColors[changeItemIdx];
-    practiceTrialData.probeColorIdx = changeColorIdx;
     // circle 版：记录本试次的鼠标动作（练习不导出，仅供内部核对）
     practiceTrialData.clickedItemIndex = clickedItemIndex;
     practiceTrialData.clickSide = clickSide;
@@ -796,7 +832,7 @@ function endPractice() {
     ctx.font = '28px Inter, sans-serif';
     ctx.fillText(`正确率：${accPct}%`, canvas.width / 2, canvas.height / 2 - 20);
     ctx.font = '20px Inter, sans-serif';
-    ctx.fillText('点左半边任一色块 = 发生变化　|　点右半边任一色块 = 完全一致',
+    ctx.fillText(`点${SIDE_LABEL[correctClickSide(1)]}半边任一色块 = 发生变化　|　点${SIDE_LABEL[correctClickSide(0)]}半边任一色块 = 完全一致`,
         canvas.width / 2, canvas.height / 2 + 24);
     ctx.font = '20px Inter, sans-serif';
     ctx.fillStyle = 'rgb(255,235,59)';
@@ -806,21 +842,33 @@ function endPractice() {
 // ============================================================
 //  正式实验阶段
 // ============================================================
-// 生成完整正式试次序列：
-//   12 种条件（3 set size × 4 呈现时长）各 30 次；
-//   每个条件内部 change / no-change 对半（各 15 次）；
-//   整体只洗牌一次 → 12 种条件随机分布到 9 个 block。
-// 关键不变量：本函数开头把 PRNG 重置回 formalPrngBaseSeed，
-// 因此"跳过练习直接续做"与"正常做完练习再进正式"得到的 360 试次序列完全相同。
-// 若正式基准起点尚未捕获（formalPrngBaseSeed 为 0），退回用 p.rndSeed 作为起点；
-// p.rndSeed 未设置时（如测试沙箱直接调用 buildFormalTrials）再用 Date.now() 兜底，
-// 避免 seedRandom(undefined) 让 PRNG 变成 NaN —— 那会让 shuffle 写出 array[NaN]，
-// 并使整条试次序列里出现 undefined 元素（2026-10-20 修复，与 exp1_clt 对齐）。
+// 在既有试次顺序上用独立随机流贴左/右标签，不改试次顺序、色块数量或 change 标志。
+function assignBalancedChangeSides(trials, sideSeed) {
+    const pools = new Map();
+    let state = sideSeed >>> 0;
+    for (const trial of trials) {
+        trial.plannedChangeSide = null;
+        if (trial.change !== 1) continue;
+        const key = trial.setSize + '|' + trial.studyDuration;
+        if (!pools.has(key)) pools.set(key, []);
+        pools.get(key).push(trial);
+    }
+    for (const cell of pools.values()) {
+        if (cell.length % 2 !== 0) throw new Error('每个条件的 change 试次数必须为偶数。');
+        for (let i = cell.length - 1; i > 0; i--) {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+            const j = Math.floor((state / 0x100000000) * (i + 1));
+            [cell[i], cell[j]] = [cell[j], cell[i]];
+        }
+        cell.forEach((trial, i) => { trial.plannedChangeSide = i < cell.length / 2 ? 'left' : 'right'; });
+    }
+}
+
 function buildFormalTrials() {
     const baseSeed = formalPrngBaseSeed !== 0 ? formalPrngBaseSeed : (p.rndSeed || Date.now());
     seedRandom(baseSeed);
     const trials = [];
-    const nPerChange = Math.round(prefs.nEachCondition / prefs.change.length); // 30 / 2 = 15
+    const nPerChange = Math.round(prefs.nEachCondition / prefs.change.length);
     for (let ss of prefs.setSizes) {
         for (let duration of prefs.studyDurations) {
             for (let ch of prefs.change) {
@@ -831,6 +879,7 @@ function buildFormalTrials() {
         }
     }
     shuffleArray(trials);
+    assignBalancedChangeSides(trials, baseSeed ^ 0xAFB34F27);
     return trials;
 }
 
@@ -840,12 +889,18 @@ function verifyFormalTrials(trials) {
     const nPerChange = Math.round(prefs.nEachCondition / prefs.change.length);
 
     const condCounts = new Map();    // "setSize|呈现时长"        → 期望 30
-    const cellCounts = new Map();    // "setSize|呈现时长|change" → 期望 15
+    const cellCounts = new Map();
+    const sideCounts = new Map();
+    let sidesValid = true;
     for (let t of trials) {
         const ck = t.setSize + '|' + t.studyDuration;
         condCounts.set(ck, (condCounts.get(ck) || 0) + 1);
         const hk = ck + '|' + t.change;
         cellCounts.set(hk, (cellCounts.get(hk) || 0) + 1);
+        if (t.change === 1 && ['left', 'right'].includes(t.plannedChangeSide)) {
+            const sk = ck + '|' + t.plannedChangeSide;
+            sideCounts.set(sk, (sideCounts.get(sk) || 0) + 1);
+        } else if (t.change === 1 || t.plannedChangeSide !== null) sidesValid = false;
     }
 
     let countsValid = true;
@@ -853,6 +908,8 @@ function verifyFormalTrials(trials) {
         for (let duration of prefs.studyDurations) {
             const ck = ss + '|' + duration;
             if (condCounts.get(ck) !== prefs.nEachCondition) countsValid = false;
+            if (sideCounts.get(ck + '|left') !== nPerChange / 2 ||
+                sideCounts.get(ck + '|right') !== nPerChange / 2) sidesValid = false;
             for (let ch of prefs.change) {
                 if (cellCounts.get(ck + '|' + ch) !== nPerChange) countsValid = false;
             }
@@ -865,7 +922,7 @@ function verifyFormalTrials(trials) {
     }
     const blocksValid = blocks.length === prefs.numBlocks &&
         blocks.every(block => block.length === prefs.numTrials);
-    const valid = trials.length === expectedTotal && countsValid && blocksValid;
+    const valid = trials.length === expectedTotal && countsValid && sidesValid && blocksValid;
 
     if (!valid) {
         console.error('[' + EXPERIMENT_NAME + '] 正式试次生成自检未通过（不应发生）：', {
@@ -873,6 +930,7 @@ function verifyFormalTrials(trials) {
             expectedTotal: expectedTotal,
             conditionCounts: Object.fromEntries(condCounts),
             changeCounts: Object.fromEntries(cellCounts),
+            sideCounts: Object.fromEntries(sideCounts),
             blockSizes: blocks.map(block => block.length),
             expectedBlocks: prefs.numBlocks,
             expectedTrialsPerBlock: prefs.numTrials
@@ -888,12 +946,15 @@ function verifyFormalTrials(trials) {
 
 // 续做起点：若检测到上次未完成的进度，从第 N 组（block）继续，而不是从 1 开始。
 // 首次（或"重新开始"）时为 1。buildFormalTrials 每次都重置 PRNG 到同一基准，
-// 所以无论从哪组开始，整条 360 试次序列都完全一致，只是被试从中间接上。
+// 所以无论从哪组开始，整条 80 试次计划都一致，只是被试从中间接上。
 let resumeStartBlock = 1;
 
 function startFormal() {
     allFormalTrials = buildFormalTrials();
-    verifyFormalTrials(allFormalTrials);
+    if (!verifyFormalTrials(allFormalTrials)) {
+        endInterruptedSession('formal_schedule_invalid');
+        return;
+    }
 
     // 续做：跳过练习、从上次完成后的下一组开始；否则正常从第 1 组开始。
     currentBlock = Math.min(resumeStartBlock, runtimeNumBlocks);
@@ -940,6 +1001,7 @@ async function runTrial() {
         setSize: condition.setSize,
         studyDuration: condition.studyDuration,   // 本试次的记忆阵列呈现时长（计划的）
         isChange: condition.change,
+        ...responseDesignFields(condition),
         // 与 exp1_clt 一致：实验类型字段直接写实验名称（exp1_fcdt）
         experimentType: EXPERIMENT_NAME
     };
@@ -980,29 +1042,18 @@ async function showMemoryArray(condition) {
     await wait(prefs.retentionInterval);
     if (endingEarly) return;
 
-    // 确定变化方块及新颜色
-    changeItemIdx = randInt(0, condition.setSize - 1);
-    let sColor = activeColors[changeItemIdx];
-    let usedColors = [...new Set(activeColors)];
-    let newColorPool = [0,1,2,3,4,5,6,7,8].filter(c => !usedColors.includes(c));
-    if (newColorPool.length === 0) {
-        newColorPool = [0,1,2,3,4,5,6,7,8].filter(c => c !== sColor);
+    if (!prepareProbeChange(condition, trialData)) {
+        endInterruptedSession('stimulus_side_unavailable');
+        return;
     }
-    changeColorIdx = newColorPool[randInt(0, newColorPool.length - 1)];
-
-    trialData.origColorIdx = sColor;
-    trialData.probeColorIdx = changeColorIdx;
-    trialData.changeItem = changeItemIdx;
-
-    showProbe(condition);
+    showProbe();
 }
 
-function showProbe(condition) {
+function showProbe() {
     // 冻结本试次探测屏内容，供 mousemove 整屏重绘时复用
-    const colorIdx = [];
-    for (let i = 0; i < condition.setSize; i++) {
-        colorIdx.push((condition.change === 1 && i === changeItemIdx)
-            ? changeColorIdx : activeColors[i]);
+    const colorIdx = activeColors.slice();
+    if (trialData.changeItem !== null) {
+        colorIdx[trialData.changeItem] = trialData.probeColorIdx;
     }
     probeSnapshot = { locs: activeLocs, colorIdx: colorIdx };
     clickedItemIndex = -1; clickSide = '';
@@ -1096,10 +1147,12 @@ function endBlock() {
     });
 
     // 线上暂存：每完成一个 block 就把进度写进 JATOS Batch Session（仅 JATOS 后端实现）。
-    // 只存"完成到第几组"；身份哈希由存储层自己注入，这里不传任何个人信息。
+    // 写入完成区块和设计标记，不传任何个人信息。
     if (storage && currentBlock < runtimeNumBlocks) {
         storage.saveProgress({
             completedBlocks: currentBlock,
+            experimentVersion: EXPERIMENT_VERSION,
+            responseMapping: p.responseMapping,
             resumeCount: isResumedSession ? resumeCount : 0,
             updatedAt: new Date().toISOString()
         });
@@ -1486,7 +1539,12 @@ const TRIAL_EXPORT_COLUMNS = [
     { header: 'CursorEndX',                  get: (d) => exportNum(d.cursorEndX) },
     { header: 'CursorEndY',                  get: (d) => exportNum(d.cursorEndY) },
     { header: 'CursorTravelPx',              get: (d) => exportNum(d.cursorTravelPx) },
-    { header: 'InterruptionReason', text: true, get: (d) => d.interruptionReason }
+    { header: 'InterruptionReason', text: true, get: (d) => d.interruptionReason },
+    { header: 'ResponseMapping',    text: true, get: (d) => d.responseMapping },
+    { header: 'PlannedChangeSide',  text: true, get: (d) => d.plannedChangeSide },
+    { header: 'ChangeSide',         text: true, get: (d) => d.changeSide },
+    { header: 'CorrectClickSide',   text: true, get: (d) => d.correctClickSide },
+    { header: 'Congruency',         text: true, get: (d) => d.congruency }
 ];
 
 // --- Sheet 2（K Values）/ Sheet 3（Summary SetSize）共用 ---
@@ -1498,7 +1556,7 @@ const K_EXPORT_COLUMNS = [
     'NChange', 'NNoChange', 'HitCount', 'FalseAlarmCount',
     'HitRate', 'FalseAlarmRate', 'K', 'MeanRT', 'InterruptedTrials'
 ];
-const K_TEXT_COLUMNS = new Set(['SubjectID', 'ExperimentType', 'Condition']);
+const K_TEXT_COLUMNS = new Set(['SubjectID', 'SessionID', 'ExperimentVersion', 'ExperimentType', 'Condition']);
 
 function kSheetFromRows(rows) {
     const data = rows.map(r => {
@@ -1520,13 +1578,13 @@ function kSheetFromRows(rows) {
 function downloadXLSX() {
     if (stimData.length === 0) return;
 
-    // 全局试次序号（1..360）：长格式里用来查顺序效应 / 疲劳效应，
+    // 全局试次序号（1..80）：长格式里用来查顺序效应 / 疲劳效应，
     // 先按原始实验顺序写好，Grouped Trials 重排后仍指向同一试次
     stimData.forEach((d, i) => { if (d.TrialGlobal == null) d.TrialGlobal = i + 1; });
 
     // ============================================================
     //  Sheet 1: Trial Data
-    //  长格式，一行一试次，共 360 行；列顺序与含义见上方「导出列规范」
+    //  长格式，一行一试次，完整正式会话共 80 行；列顺序与含义见上方「导出列规范」
     //  反应字段：Response / ResponseLabel 记录「no-change / change」，
     //            CorrectResponse / CorrectResponseLabel 记录「本试次的正确判断」，
     //            不再记录按了左键还是右键（具体物理按键在导出版本中已脱敏）。
@@ -1892,8 +1950,9 @@ function getStimLocs(nItems, cx, cy) {
                 const b = k + 1 < nItems ? picked[k + 1] : picked[0] + RING_SLOTS;
                 gaps.push(b - a);
             }
-            const mean = RING_SLOTS / nItems;
-            const uneven = gaps.reduce((s, g) => s + (g - mean) ** 2, 0);
+            // 同一 set size 中间隔数和间隔总和固定；比较间隔平方和
+            // 等价于比较到均值的平方离差，但整数评分不会拆散镜像并列项。
+            const uneven = gaps.reduce((s, g) => s + g * g, 0);
             combos.push({ indices: picked.slice(), uneven, sig: picked.join(',') });
             return;
         }
