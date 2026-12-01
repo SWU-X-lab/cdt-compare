@@ -187,18 +187,20 @@ test('SS6 全部 20 个最均匀布局可抽取，左右镜像成对存在', () 
 });
 
 for (const entry of entries) {
-    test(entry + '：调试组从开始到本地导出，不调用任何远端方法', async () => {
+    test(entry + '：调试组跳过练习，8 试次分 2 组，休息可 SPACE 跳过，不调用任何远端方法', async () => {
         const b = browser(entry);
         await b.start();
         assert.equal(b.evaluate('experimentPhase'), 'instructions');
+        assert.equal(b.evaluate('runtimeNumBlocks'), 2);
+        assert.equal(b.evaluate('runtimeNumTrials'), 4);
         await b.space();
-        await b.until("experimentPhase === 'practice_end'");
-        await b.space();
+        await b.until("experimentPhase === 'break_countdown'");
+        await b.space();                       // 调试组倒计时未结束即可跳过
         await b.until("experimentPhase === 'ending_wait'");
         await b.space();
         await b.until("experimentPhase === 'finished'");
         assert.deepEqual(b.calls, []);
-        assert.equal(b.exportsForTest[0].length, 5);
+        assert.equal(b.exportsForTest[0].length, 8);
         assert.ok(b.exportsForTest[0].every(row => row.TrialStatus === 'timeout'));
     });
 }
